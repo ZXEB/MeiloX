@@ -685,6 +685,14 @@ class PlaybackQueueManager(
         if (sources.supportsPrivateFmModes(source.providerId)) source.scenes() else emptyList()
     }
 
+    internal fun historyOrigin(item: MediaItem): com.ljyh.mei.source.api.ContentRef? {
+        val queue = sourceContentQueue ?: return null
+        val entry = item.queueEntryId ?: return null
+        if (entry != player.currentMediaItem?.queueEntryId || entry in insertedSourceEntries ||
+            isFmMode || _queueAutoplayStartEntryId.value != null) return null
+        return queue.contentRef
+    }
+
     private fun currentSourceProviderId(): String? = player.currentMediaItem?.let { item ->
         item.metadata?.trackRef?.providerId ?: TrackRefCodec.decode(item.mediaId)?.providerId
     }

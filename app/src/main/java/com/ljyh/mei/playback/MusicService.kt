@@ -1,5 +1,6 @@
 package com.ljyh.mei.playback
 
+import com.ljyh.mei.BuildConfig
 import android.app.PendingIntent
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -1391,15 +1392,21 @@ class MusicService : MediaLibraryService(),
         historyRepository.addToHistory(song, playedAt)
     }
 
-    private fun MediaItem.playbackHistoryTrackOrNull(): TrackRef? {
+    private fun MediaItem.playbackHistoryTrackOrNull(startedAtMs: Long): TrackRef? {
         val metadata = metadata ?: return null
-        if (metadata.isPodcast || metadata.isLocal) return null
         val ref = metadata.trackRef
+        fun skip(reason: String): TrackRef? {
+            if (BuildConfig.DEBUG) PlaybackDiagnostics.record(ref.providerId, startedAtMs, "跳过 · $reason")
+            return null
+        }
+        if (metadata.isPodcast || metadata.isLocal) return skip("播客或本地文件")
         val actual = mediaUriProvider.resolvedMediaSource(mediaId)?.resolution
-        if (platformHistorySuppressedFor == mediaId || !canReportProviderPlayback(ref, actual)) return null
-        val provider = sourceRouter.registry.provider(ref.providerId) as? SourceFeatureCapability ?: return null
+        if (platformHistorySuppressedFor == mediaId || !canReportProviderPlayback(ref, actual)) return skip("换源或曲目不匹配")
+        val provider = sourceRouter.registry.provider(ref.providerId) as? SourceFeatureCapability ?: return skip("音源不可用")
         val actions = provider.features["history"].orEmpty()
-        if ("recordPlaybackStart" !in actions && "recordPlaybackDuration" !in actions) return null
+        if ("recordPlaybackStart" !in actions && "recordPlaybackDuration" !in actions) return skip("无上报能力")
+        if (BuildConfig.DEBUG) PlaybackDiagnostics.record(ref.providerId, startedAtMs,
+            if (actual == null) "音源未解析" else "网易云原曲")
         return ref
     }
 
@@ -1409,10 +1416,11 @@ class MusicService : MediaLibraryService(),
             catch (cancelled: CancellationException) { throw cancelled }
             catch (error: Exception) { Timber.tag("MusicService").e(error, "add history record error") }
         }
-        val ref = mediaItem.playbackHistoryTrackOrNull() ?: return
+        val ref = mediaItem.playbackHistoryTrackOrNull(startedAtMs) ?: return
         val metadata = mediaItem.metadata
         playbackHistoryReporter.recordStart(
             mediaId = mediaItem.mediaId, ref = ref, startedAtMs = startedAtMs,
+            origin = if (::queueManager.isInitialized) queueManager.historyOrigin(mediaItem) else null,
             title = metadata?.title.orEmpty().ifBlank { mediaItem.mediaMetadata.title?.toString().orEmpty() },
             artist = metadata?.artists?.map { it.name }?.filter(String::isNotBlank)?.joinToString(", ")
                 .orEmpty().ifBlank { mediaItem.mediaMetadata.artist?.toString().orEmpty() },
@@ -1425,8 +1433,15 @@ class MusicService : MediaLibraryService(),
         completed ?: return
         val actual = mediaUriProvider.resolvedMediaSource(completed.mediaId)?.resolution
         val origin = TrackRefCodec.decode(completed.mediaId) ?: return
-        if (platformHistorySuppressedFor == completed.mediaId || !canReportProviderPlayback(origin, actual)) return
-        playbackHistoryReporter.recordDuration(completed, System.currentTimeMillis())
+        val suppressed = platformHistorySuppressedFor == completed.mediaId || !canReportProviderPlayback(origin, actual)
+        if (BuildConfig.DEBUG) PlaybackDiagnostics.record(origin.providerId, completed.startedAtMs,
+            "实播 ${completed.playedDurationMs / 1000} 秒 · ${completed.endReason}" +
+                if (suppressed) " · 换源或曲目不匹配，跳过" else "")
+        if (suppressed) return
+        val queued = playbackHistoryReporter.recordDuration(completed, System.currentTimeMillis())
+        if (BuildConfig.DEBUG && !queued) PlaybackDiagnostics.record(
+            origin.providerId, completed.startedAtMs, "未入队 · 无匹配的开始事件或服务已关闭"
+        )
     }
 
     private fun notificationLikeTrack(): TrackRef? {

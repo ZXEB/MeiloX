@@ -1,5 +1,8 @@
 package com.ljyh.mei.ui.screen.account
 
+import com.ljyh.mei.BuildConfig
+import com.ljyh.mei.playback.PlaybackDiagnostics
+import com.ljyh.mei.playback.ListeningProbe
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.ljyh.mei.data.model.melox.ListeningStatsPeriod
@@ -49,6 +52,7 @@ class ListeningStatsViewModel internal constructor(
     private val loadYears: suspend () -> List<ListeningStatsYear>,
     sessionChanges: Flow<Unit> = flowOf(Unit),
     private val supportsYears: suspend () -> Boolean = { true },
+    private val diagnosticSession: SharedOnlineSession? = null,
     private val providerId: () -> String? = { null },
 ) : ViewModel() {
     val isNetease: Boolean get() = providerId() == ProviderIds.NETEASE
@@ -63,10 +67,12 @@ class ListeningStatsViewModel internal constructor(
         loadYears = { repository.listeningStatsYears() },
         sessionChanges = repository.sessionChanges.filter { it.isNotBlank() }.map { Unit },
         supportsYears = { repository.features().supports("stats", "listeningStatsYears") },
+        diagnosticSession = if (BuildConfig.DEBUG) repository else null,
         providerId = { repository.providerId },
     ) {
         viewModelScope.launch { repository.sessionChanges.collect { owner ->
             if (owner.isBlank()) {
+                resetProbe()
                 revision++
                 loadJob?.cancel()
                 anchors.clear(); anchors += null
@@ -103,6 +109,43 @@ class ListeningStatsViewModel internal constructor(
             hasYears = _state.value.hasYears,
         )
         readSelection()
+    }
+
+    private val _probe = MutableStateFlow("")
+    internal val probe = _probe.asStateFlow()
+    private var baseline = ListeningProbe()
+    private var probeJob: Job? = null
+
+    private fun resetProbe() {
+        probeJob?.cancel()
+        baseline = ListeningProbe()
+        _probe.value = ""
+    }
+
+    internal fun startProbe() {
+        if (!BuildConfig.DEBUG || !isNetease) return
+        resetProbe()
+        PlaybackDiagnostics.clear()
+        refreshProbe()
+    }
+
+    internal fun refreshProbe() {
+        val session = diagnosticSession ?: return
+        probeJob?.cancel()
+        probeJob = viewModelScope.launch {
+            _probe.value = "正在读取云端数据…"
+            val kind = readResult { session.sessionState().kind.name }.getOrNull() ?: "未知"
+            val report = readResult { session.listeningStatsReport(ListeningStatsPeriod.Week) }.getOrNull()
+            val total = readResult { session.listeningStatsSummary().totalSeconds }.getOrNull()
+            val recent = readResult { session.recentSongRecords(1).firstOrNull()?.playedAt }
+            ensureActive()
+            val last = recent.getOrNull()?.let {
+                java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault())
+                    .toLocalDateTime().withNano(0).toString().replace('T', ' ')
+            } ?: if (recent.isFailure) "读取失败" else "无时间记录"
+            val comparison = baseline.sample(report, total, System.currentTimeMillis())
+            _probe.value = "当前会话 $kind\n$comparison\n云端最近播放 $last"
+        }
     }
 
     fun refresh() = readSelection(forceSummary = true)
