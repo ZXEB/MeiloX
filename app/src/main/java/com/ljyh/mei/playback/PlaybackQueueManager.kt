@@ -140,6 +140,7 @@ class PlaybackQueueManager(
     private val _queueAutoplayStartEntryId = MutableStateFlow<String?>(null)
     val queueAutoplayStartEntryId = _queueAutoplayStartEntryId.asStateFlow()
     private var queueAutoplayQueueEntryIds = emptyList<String>()
+    private var pendingHistorySelectionEntryId: String? = null
 
 
     init {
@@ -163,9 +164,16 @@ class PlaybackQueueManager(
             }
         }
         (player as? StableDeckPlayer)?.onSeekRequested = {
+            pendingHistorySelectionEntryId = null
             queueSelectionJob?.cancel()
             cancelPendingSimilarStart()
         }
+    }
+
+    fun consumeHistorySelection(mediaItem: MediaItem): Boolean {
+        val selectedEntry = pendingHistorySelectionEntryId ?: return false
+        pendingHistorySelectionEntryId = null
+        return selectedEntry == mediaItem.queueEntryId
     }
 
     fun seekToQueueEntry(entryId: String) {
@@ -187,6 +195,7 @@ class PlaybackQueueManager(
                 if (needsMetadataHydration(player.getMediaItemAt(latestIndex))) {
                     player.replaceMediaItem(latestIndex, hydrated)
                 }
+                pendingHistorySelectionEntryId = entryId.takeUnless { player.currentMediaItem?.queueEntryId == it }
                 player.seekToDefaultPosition(latestIndex)
                 if (player.playbackState == Player.STATE_IDLE) player.prepare()
                 player.playWhenReady = true
@@ -996,6 +1005,7 @@ class PlaybackQueueManager(
         playWhenReady: Boolean = true,
         repeatMode: Int = Player.REPEAT_MODE_ALL,
         randomStart: Boolean = false,
+        selectedTrackMediaId: String? = null,
         onQueueReady: () -> Unit = {},
     ): Job {
         cancelServerShuffle()
@@ -1157,6 +1167,9 @@ class PlaybackQueueManager(
 
                 // 设置列表并直接跳转 此时 shuffle 是 false，所以 status.mediaItemIndex 绝对对应 list 里的第 N 个
                 player.setMediaItems(mediaItems, mediaStartIndex, status.position.toLong())
+                pendingHistorySelectionEntryId = player.currentMediaItem
+                    ?.takeIf { playWhenReady && it.mediaId == selectedTrackMediaId }
+                    ?.queueEntryId
                 sourceContentWindowStart = sourceWindow.first
                 sourceContentWindowEnd = sourceWindow.last + 1
                 sourceShufflePositions = if (startInShuffleMode && !preferCloud && !identityOnlyShuffle &&
@@ -1233,6 +1246,7 @@ class PlaybackQueueManager(
     }
 
     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+        if (pendingHistorySelectionEntryId != mediaItem?.queueEntryId) pendingHistorySelectionEntryId = null
         if (mediaItem == null) return
         // 基础元数据加载逻辑
         checkAndLoadMetadata()

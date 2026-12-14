@@ -1,7 +1,7 @@
 name: MeiloX listening check
 on:
   push:
-    branches: ['test/listening-origin-20261214']
+    branches: ['test/listening-selection-20261214']
 permissions:
   contents: read
 jobs:
@@ -32,15 +32,15 @@ jobs:
         with:
           gradle-version: '9.6.0'
       - name: Build isolated APK
-        run: gradle :app:assembleDebug -Pmei.applicationId=com.neoruaa.meilox.check -Pglasmio.source=true --stacktrace
+        run: gradle :app:assembleDebug -Pmei.applicationId=com.neoruaa.meilox.check.selection -Pglasmio.source=true --stacktrace
       - uses: actions/upload-artifact@v7
         with:
-          name: MeiloX-listening-check
+          name: MeiloX-listening-selection
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 7
       - name: Check playback history
         run: >-
-          gradle :app:testDebugUnitTest -Pmei.applicationId=com.neoruaa.meilox.check
+          gradle :app:testDebugUnitTest -Pmei.applicationId=com.neoruaa.meilox.check.selection
           --tests '*PlaybackHistoryOriginTest' --tests '*PlaybackHistorySourceTest'
           --tests '*PlaybackHistorySessionTest' --tests '*PlaybackDiagnosticsTest' --tests '*ListeningProbeTest'

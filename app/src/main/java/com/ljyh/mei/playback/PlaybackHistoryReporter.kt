@@ -38,7 +38,7 @@ internal class PlaybackHistoryReporter(private val bind: suspend (String, String
     private var closed = false
 
     fun recordStart(mediaId: String, ref: TrackRef, startedAtMs: Long, title: String,
-        artist: String, durationMs: Long?, origin: ContentRef? = null) {
+        artist: String, durationMs: Long?, origin: ContentRef? = null, selectedByUser: Boolean = false) {
         synchronized(lock) {
             if (closed || activePlayback?.let { it.mediaId == mediaId && it.startedAtMs == startedAtMs } == true) return
             // Freeze the origin now. The queue can change before the end report runs.
@@ -58,6 +58,13 @@ internal class PlaybackHistoryReporter(private val bind: suspend (String, String
             }
             val playback = ActivePlayback(mediaId, startedAtMs, ref.providerId, parameters, binding)
             activePlayback = playback
+            if (selectedByUser) {
+                enqueueLocked("selection", playback) {
+                    val owner = binding.await()
+                    if (!owner.supports("history", "recordPlaybackSelection")) return@enqueueLocked null
+                    owner.invoke("history", "recordPlaybackSelection", parameters)
+                }
+            }
             enqueueLocked("start", playback) {
                 val owner = binding.await()
                 if (!owner.supports("history", "recordPlaybackStart")) return@enqueueLocked null
@@ -106,9 +113,14 @@ internal class PlaybackHistoryReporter(private val bind: suspend (String, String
             previous?.join()
             val debug = BuildConfig.DEBUG && playback.provider == ProviderIds.NETEASE
             fun report(status: String) {
-                if (debug) PlaybackDiagnostics.record(playback.provider, playback.startedAtMs,
-                    (if (operation == "start") "开始" else "结束 ${(playedMs ?: 0L) / 1000L} 秒") +
-                        " · " + playback.parameters.get("source").asString + " · " + status)
+                if (!debug) return
+                val label = when (operation) {
+                    "selection" -> "点播"
+                    "start" -> "开始"
+                    else -> "结束 ${(playedMs ?: 0L) / 1000L} 秒"
+                }
+                PlaybackDiagnostics.record(playback.provider, playback.startedAtMs,
+                    label + " · " + playback.parameters.get("source").asString + " · " + status)
             }
             try {
                 val result = block()

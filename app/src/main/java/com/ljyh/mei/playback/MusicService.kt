@@ -1416,6 +1416,7 @@ class MusicService : MediaLibraryService(),
             catch (cancelled: CancellationException) { throw cancelled }
             catch (error: Exception) { Timber.tag("MusicService").e(error, "add history record error") }
         }
+        val selectedByUser = ::queueManager.isInitialized && queueManager.consumeHistorySelection(mediaItem)
         val ref = mediaItem.playbackHistoryTrackOrNull(startedAtMs) ?: return
         val metadata = mediaItem.metadata
         playbackHistoryReporter.recordStart(
@@ -1426,6 +1427,7 @@ class MusicService : MediaLibraryService(),
                 .orEmpty().ifBlank { mediaItem.mediaMetadata.artist?.toString().orEmpty() },
             durationMs = metadata?.duration?.takeIf { it > 0L }
                 ?: player.duration.takeIf { it > 0L && it != C.TIME_UNSET },
+            selectedByUser = selectedByUser,
         )
     }
 

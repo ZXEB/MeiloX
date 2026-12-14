@@ -144,9 +144,10 @@ internal fun rememberSourceQueuePlayer(
                     startIndex = index, position = 0,
                 )
                 if (queue != null && player != null) {
+                    val selectedTrack = if (randomStart) null else TrackRefCodec.mediaId(tracks[index].ref)
                     if (preserveRepeatMode) player.playQueue(queue, shuffle = shuffle,
-                        repeatMode = player.player.repeatMode, randomStart = randomStart)
-                    else player.playQueue(queue, shuffle = shuffle, randomStart = randomStart)
+                        repeatMode = player.player.repeatMode, randomStart = randomStart, selectedTrackMediaId = selectedTrack)
+                    else player.playQueue(queue, shuffle = shuffle, randomStart = randomStart, selectedTrackMediaId = selectedTrack)
                 }
             }
         }
@@ -431,7 +432,8 @@ fun SourceContentScreen(ref: ContentRef, viewModel: SourceContentViewModel = hil
             val queue = viewModel.filteredDetailQueue(ref, query, displayed.map { it.value }, index ?: 0,
                 searchSnapshot?.isComplete == true || !state.hasMore && !state.loading) ?: return
             if (index == null) connection.playQueue(queue, shuffle = shuffle, randomStart = true)
-            else connection.playQueue(queue, repeatMode = connection.player.repeatMode)
+            else connection.playQueue(queue, repeatMode = connection.player.repeatMode,
+                selectedTrackMediaId = TrackRefCodec.mediaId(displayed[index].value.ref))
         }
         val favoriteIds = rememberFavoriteTrackIds(displayedMetadata)
         val listState = rememberLazyListState()
