@@ -117,6 +117,26 @@ fun ListeningStatsScreen(viewModel: ListeningStatsViewModel = hiltViewModel()) {
             )
         },
     ) {
+        if (com.ljyh.mei.BuildConfig.DEBUG && isNetease) {
+            item(key = "playback-diagnostics") {
+                val events by com.ljyh.mei.playback.PlaybackDiagnostics.history.collectAsState()
+                val probe by viewModel.probe.collectAsState()
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("网易云播放诊断", fontWeight = FontWeight.SemiBold, color = colors.content)
+                    Text("播放前记录基准，留在本页，切歌后点“复查时长”。今日分钟数取自实时周报，累计秒数可能延迟更新。",
+                        color = colors.secondaryContent)
+                    if (probe.isNotEmpty()) {
+                        Text(probe, color = colors.content)
+                        GlasmioButton(viewModel::refreshProbe) { Text("复查时长") }
+                    }
+                    GlasmioButton(viewModel::startProbe) {
+                        Text(if (probe.isEmpty()) "记录基准并清空事件" else "重设基准并清空事件")
+                    }
+                    Text("时间为开播时间 · 最新事件在前 · HTTP 状态码 / 业务码。回执不代表时长已计入。", color = colors.secondaryContent)
+                    events.forEach { Text(it, color = colors.content, fontSize = 13.sp) }
+                }
+            }
+        }
         item {
             GlasmioSegmentedControl(
                 items = listOfNotNull(

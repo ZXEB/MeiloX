@@ -164,7 +164,7 @@ class PlayerConnection(
         // this playback intent, while the user's current playback modes still apply.
         val selectedQueue = buildQueue()?.startingAt(trackId)
         if (selectedQueue != null) {
-            playQueue(selectedQueue, repeatMode = player.repeatMode)
+            playQueue(selectedQueue, repeatMode = player.repeatMode, selectedTrackMediaId = trackId)
             return
         }
         // A partially loaded list can still start the exact song. Reuse known local
@@ -174,6 +174,7 @@ class PlayerConnection(
         playQueue(
             ListQueue(id = "track_$trackId", items = listOf(trackId to knownItem)),
             repeatMode = player.repeatMode,
+            selectedTrackMediaId = trackId,
         )
     }
 
@@ -231,7 +232,13 @@ class PlayerConnection(
     }
 
 
-    fun playQueue(queue: Queue, shuffle: Boolean? = null, repeatMode: Int = REPEAT_MODE_ALL, randomStart: Boolean = false) {
+    fun playQueue(
+        queue: Queue,
+        shuffle: Boolean? = null,
+        repeatMode: Int = REPEAT_MODE_ALL,
+        randomStart: Boolean = false,
+        selectedTrackMediaId: String? = null,
+    ) {
         // 判断当前 UI 上的模式是否是随机模式
         val startInShuffle = shuffle ?: (this.repeatMode.value == PlayMode.SHUFFLE_MODE_ALL.mode)
         service.queueTitle = queue.title
@@ -239,7 +246,7 @@ class PlayerConnection(
         // 调用新的 playQueue 方法，传入随机意图
         service.scope.launch {
             service.queueManager.playQueue(queue, startInShuffleMode = startInShuffle, repeatMode = repeatMode,
-                randomStart = randomStart)
+                randomStart = randomStart, selectedTrackMediaId = selectedTrackMediaId)
         }
     }
     fun playNext(item: MediaItem) = playNext(listOf(item))
